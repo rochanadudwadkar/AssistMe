@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AssistMe - AI CRM Assistant</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { font-family: 'Segoe UI', sans-serif; background: #f0f4f8; min-height: 100vh; padding: 40px 20px; }
+        .container { max-width: 800px; margin: 0 auto; }
+        h1 { color: #1a73e8; font-size: 2rem; margin-bottom: 8px; }
+        .subtitle { color: #666; margin-bottom: 32px; font-size: 1rem; }
+        .card { background: white; border-radius: 12px; padding: 28px; margin-bottom: 24px; box-shadow: 0 2px 12px rgba(0,0,0,0.08); }
+        label { display: block; font-weight: 600; color: #333; margin-bottom: 8px; font-size: 0.95rem; }
+        textarea { width: 100%; padding: 14px; border: 2px solid #e0e0e0; border-radius: 8px; font-size: 0.95rem; resize: vertical; min-height: 160px; font-family: inherit; transition: border-color 0.2s; }
+        textarea:focus { outline: none; border-color: #1a73e8; }
+        .api-input { width: 100%; padding: 12px 14px; border: 2px solid #e0e0e0; border-radius: 8px; font-size: 0.95rem; font-family: inherit; transition: border-color 0.2s; }
+        .api-input:focus { outline: none; border-color: #1a73e8; }
+        button { background: #1a73e8; color: white; border: none; padding: 14px 32px; border-radius: 8px; font-size: 1rem; font-weight: 600; cursor: pointer; width: 100%; margin-top: 16px; transition: background 0.2s; }
+        button:hover { background: #1557b0; }
+        button:disabled { background: #aaa; cursor: not-allowed; }
+        .output-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+        .output-field { background: #f8faff; border: 1.5px solid #e0e8ff; border-radius: 8px; padding: 16px; }
+        .field-label { font-size: 0.78rem; font-weight: 700; color: #1a73e8; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 6px; }
+        .field-value { font-size: 0.95rem; color: #222; line-height: 1.5; }
+        .risk-high { border-color: #ffcdd2; background: #fff8f8; }
+        .risk-high .field-label { color: #c62828; }
+        .risk-medium { border-color: #ffe0b2; background: #fffaf5; }
+        .risk-medium .field-label { color: #e65100; }
+        .risk-low { border-color: #c8e6c9; background: #f5fff5; }
+        .risk-low .field-label { color: #2e7d32; }
+        .loading { text-align: center; color: #666; padding: 20px; font-size: 0.95rem; }
+        .error { background: #fff8f8; border: 1.5px solid #ffcdd2; border-radius: 8px; padding: 16px; color: #c62828; font-size: 0.9rem; }
+        .hint { font-size: 0.82rem; color: #888; margin-top: 6px; }
+        @media(max-width: 600px) { .output-grid { grid-template-columns: 1fr; } }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>AssistMe</h1>
+        <p class="subtitle">AI-powered CRM assistant — turn raw meeting notes into structured insights instantly</p>
+
+        <div class="card">
+            <label>Anthropic API Key</label>
+            <input type="password" class="api-input" id="apiKey" placeholder="sk-ant-..." />
+            <p class="hint">Your key is never stored or sent anywhere except directly to Anthropic.</p>
+        </div>
+
+        <div class="card">
+            <label>Paste Your Meeting Notes or Call Recap</label>
+            <textarea id="notes" placeholder="e.g. Had a call with Sarah from Acme Corp. She was frustrated about delays in onboarding. Mentioned she's evaluating competitors. We need to follow up with a revised timeline and loop in the success team within the week..."></textarea>
+            <button onclick="analyze()" id="btn">Analyze Notes</button>
+        </div>
+
+        <div id="output"></div>
+    </div>
+
+    <script>
+        async function analyze() {
+            const apiKey = document.getElementById('apiKey').value.trim();
+            const notes = document.getElementById('notes').value.trim();
+            const btn = document.getElementById('btn');
+            const output = document.getElementById('output');
+
+            if (!apiKey) { output.innerHTML = '<div class="error">Please enter your Anthropic API key.</div>'; return; }
+            if (!notes) { output.innerHTML = '<div class="error">Please paste some meeting notes to analyze.</div>'; return; }
+
+            btn.disabled = true;
+            btn.textContent = 'Analyzing...';
+            output.innerHTML = '<div class="loading">Analyzing your notes with AI...</div>';
+
+            try {
+                const response = await fetch('https://api.anthropic.com/v1/messages', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'x-api-key': apiKey,
+                        'anthropic-version': '2023-06-01',
+                        'anthropic-dangerous-direct-browser-access': 'true'
+                    },
+                    body: JSON.stringify({
+                        model: 'claude-sonnet-4-6',
+                        max_tokens: 1000,
+                        messages: [{
+                            role: 'user',
+                            content: `You are a CRM analyst. Analyze these meeting notes and return ONLY a JSON object with exactly these fields:
+{
+  "sentiment": "one of: Positive / Neutral / Negative / Mixed",
+  "key_concerns": "brief summary of main concerns or topics discussed",
+  "next_action": "specific action items to be taken",
+  "follow_up_timeline": "when follow up is needed, e.g. Within 1 week",
+  "deal_risk_level": "one of: High / Medium / Low"
+}
+
+Return ONLY the JSON. No explanation. No markdown.
+
+Meeting notes:
+${notes}`
+                        }]
+                    })
+                });
+
+                const data = await response.json();
+                if (data.error) throw new Error(data.error.message);
+
+                const text = data.content[0].text.trim();
+                const result = JSON.parse(text);
+                const risk = result.deal_risk_level?.toLowerCase() || 'medium';
+
+                output.innerHTML = `
+                    <div class="card">
+                        <label style="margin-bottom:16px">CRM Analysis Results</label>
+                        <div class="output-grid">
+                            <div class="output-field">
+                                <div class="field-label">Sentiment</div>
+                                <div class="field-value">${result.sentiment || '—'}</div>
+                            </div>
+                            <div class="output-field risk-${risk === 'high' ? 'high' : risk === 'low' ? 'low' : 'medium'}">
+                                <div class="field-label">Deal Risk Level</div>
+                                <div class="field-value">${result.deal_risk_level || '—'}</div>
+                            </div>
+                            <div class="output-field" style="grid-column: span 2">
+                                <div class="field-label">Key Concerns</div>
+                                <div class="field-value">${result.key_concerns || '—'}</div>
+                            </div>
+                            <div class="output-field">
+                                <div class="field-label">Next Action</div>
+                                <div class="field-value">${result.next_action || '—'}</div>
+                            </div>
+                            <div class="output-field">
+                                <div class="field-label">Follow Up Timeline</div>
+                                <div class="field-value">${result.follow_up_timeline || '—'}</div>
+                            </div>
+                        </div>
+                    </div>`;
+
+            } catch (err) {
+                output.innerHTML = `<div class="error">Error: ${err.message}</div>`;
+            }
+
+            btn.disabled = false;
+            btn.textContent = 'Analyze Notes';
+        }
+    </script>
+</body>
+</html>
